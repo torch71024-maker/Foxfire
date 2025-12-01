@@ -1,0 +1,199 @@
+<index.html>
+<html>
+<head>
+  <title>Foxfire Phase 1</title>
+  <style>
+    body { font-family: sans-serif; text-align: center; background: #f0f0f0; }
+    .hand, #table { margin: 20px; }
+    .card { display: inline-block; padding: 10px 15px; margin: 5px; border: 1px solid #333; background: white; cursor: pointer; border-radius: 5px; }
+    .played { display: inline-block; padding: 15px; margin: 5px; border: 2px solid #555; background: lightyellow; border-radius: 5px; }
+    button { margin: 10px; padding: 10px 15px; }
+  </style>
+</head>
+<body>
+  <h1>Foxfire Card Game – Phase 1 Prototype</h1>
+  <div id="deck-count"></div>
+  <div>
+    <h2>Table</h2>
+    <div id="table"></div>
+  </div>
+  <div>
+    <h2>Your Hand</h2>
+    <div id="player-hand" class="hand"></div>
+  </div>
+  <div>
+    <h2>CPU Hand</h2>
+    <div id="cpu-hand" class="hand"></div>
+  </div>
+  <button id="start-btn">Start Game</button>
+
+  <script>
+    // --- Card Setup ---
+    const suits = ['♠','♥','♦','♣'];
+    const ranks = ['2','3','4','5','6','7','8','9','10','J','Q','K','A'];
+    let deck = [];
+    let playerHand = [];
+    let cpuHand = [];
+    let table = [];
+    let playerTurn = true;
+    let phase = 'passing'; // passing or trick
+
+    function createDeck() {
+      deck = [];
+      for (let s of suits) {
+        for (let r of ranks) {
+          deck.push(r+s);
+        }
+      }
+      deck.push('Joker1','Joker2');
+      shuffle(deck);
+    }
+
+    function shuffle(array) {
+      for (let i=array.length-1;i>0;i--) {
+        let j=Math.floor(Math.random()*(i+1));
+        [array[i],array[j]]=[array[j],array[i]];
+      }
+    }
+
+    function dealHands() {
+      playerHand = deck.splice(0,10);
+      cpuHand = deck.splice(0,10);
+      updateDisplay();
+    }
+
+    // --- Display ---
+    function updateDisplay() {
+      document.getElementById('deck-count').innerText = 'Deck: '+deck.length+' cards left';
+
+      const playerDiv = document.getElementById('player-hand');
+      playerDiv.innerHTML = '';
+      playerHand.forEach((c,i) => {
+        let cardDiv = document.createElement('div');
+        cardDiv.className = 'card';
+        cardDiv.innerText = c;
+        cardDiv.onclick = () => cardClick(i);
+        playerDiv.appendChild(cardDiv);
+      });
+
+      const cpuDiv = document.getElementById('cpu-hand');
+      cpuDiv.innerText = cpuHand.length + ' cards (CPU hand)';
+
+      const tableDiv = document.getElementById('table');
+      tableDiv.innerHTML = '';
+      table.forEach(c => {
+        let cardDiv = document.createElement('div');
+        cardDiv.className = 'played';
+        cardDiv.innerText = c;
+        tableDiv.appendChild(cardDiv);
+      });
+    }
+
+    // --- Passing Phase ---
+    let selectedPass = [];
+    function cardClick(index) {
+      if (phase === 'passing') {
+        // select cards to pass
+        if (!selectedPass.includes(index)) {
+          selectedPass.push(index);
+          updateDisplay(); // could highlight selected cards later
+        } else {
+          selectedPass = selectedPass.filter(i => i!==index);
+          updateDisplay();
+        }
+        if (selectedPass.length === 3) {
+          passCards();
+        }
+      } else if (phase === 'trick') {
+        if (!playerTurn) return;
+        playCard(index);
+      }
+    }
+
+    function passCards() {
+      // Pass 3 cards to CPU (simple strategy: pick highest 3)
+      let playerPass = selectedPass.sort((a,b)=>b-a).map(i=>playerHand[i]);
+      // Remove passed cards
+      playerHand = playerHand.filter((_,i)=>!selectedPass.includes(i));
+      // CPU decides what to pass: lowest 3
+      let cpuPass = cpuHand.slice().sort((a,b)=>cardValue(a)-cardValue(b)).slice(0,3);
+      // Exchange
+      playerHand.push(...cpuPass);
+      cpuHand = cpuHand.filter(c=>!cpuPass.includes(c));
+      cpuHand.push(...playerPass);
+      selectedPass = [];
+      updateDisplay();
+      alert('Passing complete! Starting trick phase.');
+      phase = 'trick';
+      playerTurn = true;
+      table = [];
+    }
+
+    function cardValue(card) {
+      if (card.includes('Joker')) return 15;
+      let rank = card.slice(0,-1);
+      if (rank==='A') return 14;
+      if (rank==='K') return 13;
+      if (rank==='Q') return 12;
+      if (rank==='J') return 11;
+      return parseInt(rank);
+    }
+
+    // --- Trick Phase ---
+    function playCard(index) {
+      const card = playerHand.splice(index,1)[0];
+      table.push({owner:'You', card});
+      updateDisplay();
+      playerTurn = false;
+      setTimeout(cpuTurn, 1000);
+    }
+
+    function cpuTurn() {
+      if (cpuHand.length===0) return;
+      // CPU strategy: follow suit if possible, else lowest card
+      let leadCard = table.length>0 ? table[0].card : null;
+      let suitLead = leadCard ? leadCard.slice(-1) : null;
+      let playable = cpuHand.filter(c=>c.slice(-1)===suitLead);
+      let cpuCard;
+      if (playable.length>0) {
+        // play highest of lead suit
+        cpuCard = playable.sort((a,b)=>cardValue(b)-cardValue(a))[0];
+      } else {
+        // play lowest card
+        cpuCard = cpuHand.sort((a,b)=>cardValue(a)-cardValue(b))[0];
+      }
+      cpuHand = cpuHand.filter(c=>c!==cpuCard);
+      table.push({owner:'CPU', card:cpuCard});
+      updateDisplay();
+      setTimeout(resolveTrick,500);
+    }
+
+    function resolveTrick() {
+      if (table.length===2) {
+        let leadSuit = table[0].card.slice(-1);
+        let winner;
+        let leadValue = cardValue(table[0].card);
+        let followValue = cardValue(table[1].card);
+        if (table[1].card.slice(-1)===leadSuit) {
+          winner = (followValue>leadValue)? table[1].owner : table[0].owner;
+        } else {
+          winner = table[0].owner;
+        }
+        alert('Trick won by: '+winner);
+        table = [];
+        updateDisplay();
+        playerTurn = (winner==='You');
+      }
+    }
+
+    document.getElementById('start-btn').onclick = () => {
+      createDeck();
+      dealHands();
+      table = [];
+      phase='passing';
+      playerTurn = true;
+      alert('Select 3 cards to pass to CPU.');
+    }
+  </script>
+</body>
+</html>
